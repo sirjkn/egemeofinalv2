@@ -898,6 +898,52 @@ export interface Plot {
   project?: any;
 }
 
+export function reconciledPlotPaidAmount(
+  storedPaidAmount: number | string | null | undefined,
+  paymentHistoryTotal: number | string | null | undefined,
+): number {
+  const stored = Number(storedPaidAmount ?? 0);
+  const history = Number(paymentHistoryTotal ?? 0);
+  return Math.max(0, Number.isFinite(stored) ? stored : 0, Number.isFinite(history) ? history : 0);
+}
+
+export async function reconcilePlotsWithPaymentHistory<T extends Pick<Plot, "id" | "paid_amount">>(plots: T[]): Promise<T[]> {
+  if (plots.length === 0) return plots;
+
+  const payments: Array<{ plot_id: number; amount: number }> = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from("plot_payments")
+      .select("plot_id, amount")
+      .in("plot_id", plots.map((plot) => plot.id))
+      .order("id")
+      .range(from, from + 999);
+    if (error) throw new Error(`Could not load plot payment history: ${error.message}`);
+    payments.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  const totals: Record<number, number> = {};
+  for (const payment of payments) {
+    const plotId = Number(payment.plot_id);
+    totals[plotId] = (totals[plotId] ?? 0) + Number(payment.amount);
+  }
+
+  const reconciled = plots.map((plot) => ({
+    ...plot,
+    paid_amount: reconciledPlotPaidAmount(plot.paid_amount, totals[plot.id]),
+  }));
+  const updates = reconciled.filter((plot, index) =>
+    Number(plot.paid_amount) !== Number(plots[index].paid_amount ?? 0),
+  );
+  const results = await Promise.all(updates.map((plot) =>
+    supabase.from("plots").update({ paid_amount: plot.paid_amount }).eq("id", plot.id),
+  ));
+  const updateError = results.find((result) => result.error)?.error;
+  if (updateError) throw new Error(`Could not save reconciled plot payment totals: ${updateError.message}`);
+
+  return reconciled;
+}
+
 export interface PlotAssignPayload {
   assigned_to_id: number;
   assigned_to_type: "shareholder" | "client";
@@ -1026,30 +1072,7 @@ export const plotsApi = {
       const num = (s: string) => parseInt(s.match(/(\d+)$/)?.[1] ?? "0", 10);
       return num(a.plot_number) - num(b.plot_number);
     });
-    // Recalculate paid_amount from actual plot_payments — fixes any drift
-    if (plots.length > 0) {
-      const ids = plots.map((p) => p.id);
-      const { data: pmts } = await supabase.from("plot_payments").select("plot_id, amount").in("plot_id", ids);
-      if (pmts && pmts.length > 0) {
-        const sums: Record<number, number> = {};
-        for (const r of pmts) {
-          const pid = Number(r.plot_id);
-          sums[pid] = (sums[pid] ?? 0) + Number(r.amount);
-        }
-        return plots.map((pl) => {
-          const correct = sums[pl.id];
-          // Pre-migration plots may have a valid paid_amount but no individual
-          // plot_payments rows. Preserve that stored figure when no history
-          // exists for this specific plot.
-          if (correct !== undefined && correct !== Number(pl.paid_amount ?? 0)) {
-            supabase.from("plots").update({ paid_amount: correct }).eq("id", pl.id).then(() => {});
-            return { ...pl, paid_amount: correct };
-          }
-          return pl;
-        });
-      }
-    }
-    return plots;
+    return reconcilePlotsWithPaymentHistory(plots);
   },
 
   listByMember: async (member_id: number, member_type: "shareholder" | "client"): Promise<(Plot & { project?: Project; isCoOwner?: boolean })[]> => {
@@ -1067,37 +1090,20 @@ export const plotsApi = {
     const seen = new Set(primary.map((p) => p.id));
     const merged = [...primary];
     for (const p of coPrimary) { if (!seen.has(p.id)) { seen.add(p.id); merged.push(p); } }
-    // Recalculate paid_amount from actual plot_payments — fixes any drift
-    if (merged.length > 0) {
-      const ids = merged.map((p) => p.id);
-      const { data: pmts } = await supabase.from("plot_payments").select("plot_id, amount").in("plot_id", ids);
-      if (pmts && pmts.length > 0) {
-        const sums: Record<number, number> = {};
-        for (const r of pmts) {
-          const pid = Number(r.plot_id);
-          sums[pid] = (sums[pid] ?? 0) + Number(r.amount);
-        }
-        return merged.map((pl) => {
-          const correct = sums[pl.id];
-          if (correct !== undefined && correct !== Number(pl.paid_amount ?? 0)) {
-            supabase.from("plots").update({ paid_amount: correct }).eq("id", pl.id).then(() => {});
-            return { ...pl, paid_amount: correct };
-          }
-          return pl;
-        });
-      }
-    }
-    return merged;
+    return reconcilePlotsWithPaymentHistory(merged);
   },
 
   assign: async (plot_id: number, p: PlotAssignPayload): Promise<Plot> => {
-    // Recalculate paid_amount from existing payment records so historical
-    // payments are reflected immediately after a reassignment
-    const { data: existingPmts } = await supabase
+    // Preserve known legacy payments that may not have individual history rows.
+    const [{ data: existingPmts }, { data: existingPlot }] = await Promise.all([
+      supabase
       .from("plot_payments")
       .select("amount")
-      .eq("plot_id", plot_id);
-    const restoredPaid = (existingPmts ?? []).reduce((sum, r) => sum + Number(r.amount), 0);
+      .eq("plot_id", plot_id),
+      supabase.from("plots").select("paid_amount").eq("id", plot_id).maybeSingle(),
+    ]);
+    const historyTotal = (existingPmts ?? []).reduce((sum, r) => sum + Number(r.amount), 0);
+    const restoredPaid = reconciledPlotPaidAmount(existingPlot?.paid_amount, historyTotal);
 
     const { data, error } = await updatePlotRow(plot_id, {
       status: "assigned",
@@ -1160,9 +1166,13 @@ export const plotsApi = {
       penalty_amount: 0,
       penalty_status: "none",
     });
-    // Recalculate paid_amount by summing ALL plot_payments — self-heals any prior drift
-    const { data: pmts } = await supabase.from("plot_payments").select("amount").eq("plot_id", plot_id);
-    const newPaid = (pmts ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
+    // Preserve known legacy payments that may not have individual history rows.
+    const [{ data: pmts }, { data: plot }] = await Promise.all([
+      supabase.from("plot_payments").select("amount").eq("plot_id", plot_id),
+      supabase.from("plots").select("paid_amount").eq("id", plot_id).maybeSingle(),
+    ]);
+    const historyTotal = (pmts ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
+    const newPaid = reconciledPlotPaidAmount(plot?.paid_amount, historyTotal);
     const { data, error } = await supabase.from("plots").update({ paid_amount: newPaid }).eq("id", plot_id).select().single();
     if (error) throw new Error(error.message);
     return data;
@@ -1179,15 +1189,18 @@ export const plotsApi = {
     if (error) throw new Error(error.message);
   },
 
-  // Recalculate paid_amount for all plots from actual plot_payments records
+  // Reconcile plot totals without discarding legacy amounts absent from history.
   syncAllPaidAmounts: async (): Promise<number> => {
-    const { data: plots } = await supabase.from("plots").select("id");
+    const { data: plots } = await supabase.from("plots").select("id, paid_amount");
     if (!plots?.length) return 0;
     let fixed = 0;
-    for (const { id } of plots) {
+    for (const { id, paid_amount } of plots) {
       const { data: pmts } = await supabase.from("plot_payments").select("amount").eq("plot_id", id);
-      const total = (pmts ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
-      await supabase.from("plots").update({ paid_amount: total }).eq("id", id);
+      const historyTotal = (pmts ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
+      const total = reconciledPlotPaidAmount(paid_amount, historyTotal);
+      if (total !== Number(paid_amount ?? 0)) {
+        await supabase.from("plots").update({ paid_amount: total }).eq("id", id);
+      }
       fixed++;
     }
     return fixed;
@@ -1203,14 +1216,17 @@ export const plotsApi = {
       .in("plot_id", plotIds);
     // Tally sums from plot_payments
     const sums: Record<number, number> = {};
-    for (const id of plotIds) sums[id] = 0;
     for (const r of pmts ?? []) sums[Number(r.plot_id)] = (sums[Number(r.plot_id)] ?? 0) + Number(r.amount);
-    // Batch-update any plot whose stored paid_amount differs
+    const { data: plots } = await supabase.from("plots").select("id, paid_amount").in("id", plotIds);
+    const storedById = new Map((plots ?? []).map((plot) => [Number(plot.id), plot.paid_amount]));
+    // Batch-update plots only when recorded payments exceed their stored total.
     const updates: { id: number; paid_amount: number }[] = [];
     await Promise.all(
-      Object.entries(sums).map(async ([idStr, total]) => {
-        const id = Number(idStr);
-        await supabase.from("plots").update({ paid_amount: total }).eq("id", id);
+      plotIds.map(async (id) => {
+        const total = reconciledPlotPaidAmount(storedById.get(id), sums[id]);
+        if (total !== Number(storedById.get(id) ?? 0)) {
+          await supabase.from("plots").update({ paid_amount: total }).eq("id", id);
+        }
         updates.push({ id, paid_amount: total });
       }),
     );

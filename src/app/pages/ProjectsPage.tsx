@@ -3292,7 +3292,7 @@ function ProjectDetailView({
 
     // Load plots
     try {
-      // listByProject now reconciles paid_amount internally from plot_payments
+      // Use the same stored-total and payment-history reconciliation as My Plots.
       const p = await plotsApi.listByProject(project.id);
       setPlots(p);
 

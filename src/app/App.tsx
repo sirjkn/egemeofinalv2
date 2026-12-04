@@ -15,6 +15,7 @@ import {
 import {
   shareholdersApi, clientsApi, investorsApi, contributionsApi, refundsApi, paymentsApi,
   projectsApi, plotsApi, plotPaymentsApi, profitDistributionsApi, uploadPhoto, checkDbHealth,
+  reconciledPlotPaidAmount, reconcilePlotsWithPaymentHistory,
   logActivity,
   type Shareholder, type Client, type Investor, type MemberPayload,
   type Contribution, type ContributionPayload, type ShareholderContributionSummary,
@@ -2943,24 +2944,16 @@ function AdminDashboard({ onNavigate }: { onNavigate: (m: Module) => void }) {
       }
 
       // Outstanding plot debt, reconciled from the actual payment history.
-      const { data: debtPlots } = await supabase
+      const { data: debtPlots, error: debtPlotsError } = await supabase
         .from("plots")
         .select("id, project_id, price, paid_amount, assigned_to_id, project:projects(project_name)")
         .eq("status", "assigned")
         .not("assigned_to_id", "is", null);
+      if (debtPlotsError) throw new Error(`Could not load plot debt: ${debtPlotsError.message}`);
       if (debtPlots?.length) {
-        const debtPlotIds = debtPlots.map((plot: any) => Number(plot.id));
-        const { data: debtPayments } = await supabase
-          .from("plot_payments")
-          .select("plot_id, amount")
-          .in("plot_id", debtPlotIds);
-        const paidByPlot: Record<number, number> = {};
-        for (const payment of debtPayments ?? []) {
-          const plotId = Number(payment.plot_id);
-          paidByPlot[plotId] = (paidByPlot[plotId] ?? 0) + Number(payment.amount);
-        }
+        const reconciledDebtPlots = await reconcilePlotsWithPaymentHistory(debtPlots);
         const grouped: Record<number, { id: number; name: string; total: number }> = {};
-        for (const plot of debtPlots as any[]) {
+        for (const plot of reconciledDebtPlots) {
           const projectId = Number(plot.project_id);
           if (!grouped[projectId]) {
             grouped[projectId] = {
@@ -2969,10 +2962,7 @@ function AdminDashboard({ onNavigate }: { onNavigate: (m: Module) => void }) {
               total: 0,
             };
           }
-          // Match Projects Debt Management exactly: use payment-history sums
-          // when present, otherwise preserve the stored pre-migration total.
-          const paid = paidByPlot[Number(plot.id)] ?? Number(plot.paid_amount ?? 0);
-          grouped[projectId].total += Math.max(0, Number(plot.price ?? 0) - paid);
+          grouped[projectId].total += Math.max(0, Number(plot.price ?? 0) - Number(plot.paid_amount ?? 0));
         }
         setDebtsByProject(
           Object.values(grouped).sort((a, b) =>
@@ -4096,7 +4086,7 @@ function MemberDashboard({ onNavigate }: { onNavigate: (m: Module) => void }) {
           for (const r of allPmts) sums[Number(r.plot_id)] = (sums[Number(r.plot_id)] ?? 0) + Number(r.amount);
           // Patch local plot data with correct paid_amount; update DB in background
           plots = plots.map((pl: any) => {
-            const correct = sums[pl.id] ?? Number(pl.paid_amount ?? 0);
+            const correct = reconciledPlotPaidAmount(pl.paid_amount, sums[pl.id]);
             if (correct !== Number(pl.paid_amount ?? 0)) {
               supabase.from("plots").update({ paid_amount: correct }).eq("id", pl.id).then(() => {});
             }
@@ -5492,27 +5482,7 @@ function MyPlotsPage() {
   const loadPlots = useCallback(() => {
     if (!profile.member_id || profile.role === "investor") { setLoading(false); return; }
     plotsApi.listByMember(profile.member_id, profile.role as "shareholder" | "client")
-      .then(async (data) => {
-        if (!data.length) { setPlots(data); return; }
-        // Reconcile paid_amount from actual plot_payments so the display is always accurate
-        const plotIds = data.map((pl) => pl.id);
-        const { data: pmts } = await supabase.from("plot_payments").select("plot_id, amount").in("plot_id", plotIds);
-        if (pmts?.length) {
-          const sums: Record<number, number> = {};
-          for (const id of plotIds) sums[id] = 0;
-          for (const r of pmts) sums[Number(r.plot_id)] = (sums[Number(r.plot_id)] ?? 0) + Number(r.amount);
-          const reconciled = data.map((pl) => {
-            const correct = sums[pl.id] ?? Number(pl.paid_amount ?? 0);
-            if (correct !== Number(pl.paid_amount ?? 0)) {
-              supabase.from("plots").update({ paid_amount: correct }).eq("id", pl.id).then(() => {});
-            }
-            return { ...pl, paid_amount: correct };
-          });
-          setPlots(reconciled);
-        } else {
-          setPlots(data);
-        }
-      })
+      .then(setPlots)
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [profile.member_id, profile.role]);
