@@ -3914,7 +3914,11 @@ function MemberDashboard({ onNavigate }: { onNavigate: (m: Module) => void }) {
     await Promise.all([loadMemberPlots(), loadMemberShareholder()]);
   };
 
+  // Set while paying an arrear: the amount can then be changed (e.g. part of it).
+  const [arrearPayMonth, setArrearPayMonth] = useState<string | null>(null);
+
   const closeAllPay = () => {
+    setArrearPayMonth(null);
     setShowPayChoice(false);
     setPayFlowType(null);
     setPlotPayTarget(null);
@@ -3932,6 +3936,7 @@ function MemberDashboard({ onNavigate }: { onNavigate: (m: Module) => void }) {
     await loadMemberShareholder();
     setPlotPayTarget({ ...plot, project: plot.project ?? undefined });
     setPlotPayAmount(String(Math.round(arrear.remaining * 100) / 100));
+    setArrearPayMonth(arrear.monthLabel);
     setPayFlowType("plot");
     setPlotPayStep("method");
   };
@@ -3956,9 +3961,13 @@ function MemberDashboard({ onNavigate }: { onNavigate: (m: Module) => void }) {
 
   const plotDue = plotPayTarget ? Math.max(0, Number(plotPayTarget.price) - Number(plotPayTarget.paid_amount)) : 0;
   const parsedPlotAmt = Math.min(parseFloat(plotPayAmount) || 0, plotDue);
+  const parsedPlotAmtDefault = parsedPlotAmt;
 
   const handlePlotPayComplete = async (method: PayMethod, ref?: string, _viaStk?: boolean, phone?: string, extras?: PaymentExtras) => {
     if (!plotPayTarget) return;
+    // Arrears: the payer may have changed the amount (partial payment).
+    const parsedPlotAmt = Math.min(extras?.amount ?? parsedPlotAmtDefault, plotDue);
+    if (!(parsedPlotAmt > 0)) return;
     const today = extras?.paymentDate || new Date().toISOString().slice(0, 10);
 
     // For STK: resolve payer name/phone from Safaricom callback
@@ -3993,7 +4002,7 @@ function MemberDashboard({ onNavigate }: { onNavigate: (m: Module) => void }) {
       phone: payerPhone,
       fine: "",
       status: "",
-      note: extras?.comment ?? "",
+      note: [arrearPayMonth ? `Arrears ${arrearPayMonth}` : "", extras?.comment ?? ""].filter(Boolean).join(" · "),
     });
     await plotsApi.recordPayment(plotPayTarget.id, parsedPlotAmt, structuredNotes, today);
     {
@@ -4743,7 +4752,8 @@ function MemberDashboard({ onNavigate }: { onNavigate: (m: Module) => void }) {
     {payFlowType === "plot" && plotPayStep === "method" && plotPayTarget && (
       <PaymentModal
         amount={parsedPlotAmt}
-        description={`Plot ${plotPayTarget.plot_number}`}
+        editableAmount={arrearPayMonth ? { max: plotDue, hint: `Arrear due: ${fmtKESFull(parsedPlotAmt)}. You can pay less (part of it) or change the amount; payments clear the oldest arrears first.` } : undefined}
+        description={arrearPayMonth ? `Arrears ${arrearPayMonth} · Plot ${plotPayTarget.plot_number}` : `Plot ${plotPayTarget.plot_number}`}
         memberName={memberInfo?.name}
         memberPhone={profile.role === "shareholder" ? memberShareholder?.phone : undefined}
         accountRef={(plotPayTarget.project?.project_name ? `${plotPayTarget.project.project_name}/Plot ${plotPayTarget.plot_number}` : `Plot ${plotPayTarget.plot_number}`).slice(0, 12)}
