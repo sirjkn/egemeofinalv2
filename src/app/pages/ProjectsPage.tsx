@@ -3928,7 +3928,7 @@ function ProjectDetailView({
               ) : filteredPlots.length === 0 ? (
                 <p className="text-xs text-gray-400">{searchTerm ? `No plots match "${plotSearch.trim()}".` : isAdmin ? "No plots found." : "No available plots at this time."}</p>
               ) : (
-                <div className="grid max-w-6xl gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 520px), 1fr))" }}>
+                <div className="grid max-w-6xl gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))" }}>
                   {filteredPlots.map((p) => (
                     <PlotCard
                       key={p.id}

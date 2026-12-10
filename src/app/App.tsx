@@ -5502,7 +5502,7 @@ function MyPlotsPage() {
     <>
     <div className="p-4 md:p-6 space-y-3 max-w-6xl mx-auto">
       <p className="text-xs text-gray-400 font-medium">{plots.length} plot{plots.length !== 1 ? "s" : ""} assigned to you</p>
-      <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 520px), 1fr))" }}>
+      <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))" }}>
       {plots.map((p) => {
         const pct     = p.price > 0 ? Math.min(100, Math.round((p.paid_amount / p.price) * 100)) : 0;
         const due     = Math.max(0, Number(p.price) - Number(p.paid_amount));
