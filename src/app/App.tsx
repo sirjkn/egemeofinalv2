@@ -5575,7 +5575,12 @@ function MyPlotsPage() {
 
             {/* ── Make Payment button ── */}
             <div className="border-t" style={{ borderColor: "var(--border)" }}>
-              {unpaidArrearsList.length > 0 ? (
+              {due <= 0 ? (
+                <div role="status" className="flex w-full items-center justify-center gap-2 py-3 text-sm font-semibold"
+                  style={{ color: "#15803d" }}>
+                  <CheckCircle2 size={15} /> Fully Paid
+                </div>
+              ) : unpaidArrearsList.length > 0 ? (
                 <button onClick={() => setShowArrearsChooser(true)}
                   className="flex w-full items-center justify-center gap-2 py-3 text-sm font-semibold hover:bg-rose-50 transition-colors"
                   style={{ color: "#be123c" }}>
