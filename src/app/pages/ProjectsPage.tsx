@@ -5,7 +5,7 @@ import {
   Users, ChevronDown, Loader2, Wallet, UploadCloud,
   RotateCcw, AlertCircle, RefreshCw, Edit2, Trash2,
   UserPlus, TrendingUp, History, CircleDollarSign, UserCircle2, CheckCircle2,
-  FileText, Download, Eye, FileDown, FileSpreadsheet, List,
+  FileText, Download, Eye, FileDown, FileSpreadsheet, List, ArrowRightLeft,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import {
@@ -462,6 +462,95 @@ function AssignPlotModal({
             className="flex-1 py-3 rounded-xl text-sm font-bold text-white disabled:opacity-60"
             style={{ background: "#1e2d4a" }}>
             {saving ? "Saving…" : isAssigned ? "Save Changes" : "Assign Plot"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TransferPlotModal({ plot, shareholders, clients, onClose, onSave }: {
+  plot: Plot;
+  shareholders: Shareholder[];
+  clients: Client[];
+  onClose: () => void;
+  onSave: (memberId: number, memberType: "shareholder" | "client") => Promise<void>;
+}) {
+  const [memberType, setMemberType] = useState<"shareholder" | "client">(plot.assigned_to_type ?? "shareholder");
+  const [memberId, setMemberId] = useState<number | "">("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+  const members = memberType === "shareholder" ? shareholders : clients;
+  const currentOwner = plot.assigned_to_type === "client"
+    ? clients.find((member) => member.id === plot.assigned_to_id)?.name
+    : shareholders.find((member) => member.id === plot.assigned_to_id)?.name;
+
+  const submit = async () => {
+    if (!memberId) { setErr("Select the new owner."); return; }
+    if (memberType === plot.assigned_to_type && memberId === plot.assigned_to_id) {
+      setErr("Choose a different owner."); return;
+    }
+    if (!confirmed) { setErr("Confirm that the payment balance will transfer with the plot."); return; }
+    setSaving(true); setErr("");
+    try { await onSave(memberId, memberType); onClose(); }
+    catch (e: any) { setErr(e.message ?? "Could not transfer plot."); }
+    finally { setSaving(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/40">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: "var(--border)" }}>
+          <div>
+            <h2 className="font-bold text-base" style={{ color: "#1a202c" }}>Transfer Plot {plot.plot_number}</h2>
+            <p className="text-xs text-gray-500">Change the primary owner</p>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100" aria-label="Close"><X size={16} /></button>
+        </div>
+        <div className="p-5 space-y-4">
+          <div className="rounded-lg border px-3 py-2.5 text-sm" style={{ background: "#f8fafc", borderColor: "var(--border)" }}>
+            <span className="text-gray-500">Current owner</span>
+            <p className="font-semibold text-gray-900">{currentOwner ?? "Unknown member"} <span className="font-normal text-gray-500">({plot.assigned_to_type})</span></p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-gray-900 mb-2">New owner type</p>
+            <div className="grid grid-cols-2 gap-2">
+              {(["shareholder", "client"] as const).map((type) => (
+                <button key={type} type="button" onClick={() => { setMemberType(type); setMemberId(""); setErr(""); }}
+                  className="py-2 rounded-lg text-sm font-semibold border"
+                  style={memberType === type ? { borderColor: "#4f46e5", color: "#4338ca", background: "#eef2ff" } : { borderColor: "#e2e8f0", color: "#64748b" }}>
+                  {type === "shareholder" ? "Shareholder" : "Client"}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label htmlFor="transfer-plot-member" className="text-xs font-semibold text-gray-900">New owner</label>
+            <select id="transfer-plot-member" value={memberId} onChange={(e) => { setMemberId(e.target.value ? Number(e.target.value) : ""); setErr(""); }}
+              className="w-full mt-1 border rounded-lg px-3 py-2.5 text-sm" style={{ borderColor: "var(--border)" }}>
+              <option value="">Choose a {memberType}…</option>
+              {members.map((member) => (
+                <option key={member.id} value={member.id}>
+                  {member.name} — {memberType === "shareholder" ? `EW#${(member as Shareholder).member_number}` : (member as Client).member_number}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="rounded-lg border p-3 text-xs leading-relaxed" style={{ background: "#fff7ed", borderColor: "#fed7aa", color: "#9a3412" }}>
+            Recorded payments, the paid amount, outstanding balance, and existing payment terms will stay attached to this plot and transfer to the new owner.
+          </div>
+          <label className="flex items-start gap-2 text-xs text-gray-700">
+            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5" />
+            <span>I confirm the payment history and remaining balance transfer with this plot.</span>
+          </label>
+          {err && <p role="alert" className="text-xs text-red-600">{err}</p>}
+        </div>
+        <div className="px-5 py-4 border-t flex gap-2" style={{ borderColor: "var(--border)" }}>
+          <button type="button" onClick={onClose} disabled={saving} className="flex-1 py-2.5 rounded-lg border text-sm font-semibold text-gray-600" style={{ borderColor: "var(--border)" }}>Cancel</button>
+          <button type="button" onClick={submit} disabled={saving || !confirmed || !memberId}
+            className="flex-1 py-2.5 rounded-lg text-sm font-bold text-white disabled:opacity-50" style={{ background: "#4f46e5" }}>
+            {saving ? "Transferring…" : "Transfer Plot"}
           </button>
         </div>
       </div>
@@ -1734,8 +1823,7 @@ function EditPlotFullModal({ plot, projectName, shareholders, clients, onClose, 
 }
 
 // ─── Plot Card (used on the Projects page AND on member/client pages) ────────
-// Actions: Edit (details + assignment, Unassign, Delete) · Payments · Assign/Pay
-// · Co-Own, plus a Plot Documents window.
+// Actions are shared between the project and member plot views.
 export function PlotCard({
   plot, projectName, isAdmin, canViewDocs = false, shareholders, clients, coOwners: coOwnersProp,
   showLinks = false, highlight = false, cardRef, onChanged, onDelete,
@@ -1786,8 +1874,10 @@ export function PlotCard({
   const [coOpen, setCoOpen] = useState(false);
   const [paymentsOpen, setPaymentsOpen] = useState(false);
   const [paymentsKey, setPaymentsKey] = useState(0);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [coOwnOpen, setCoOwnOpen] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
@@ -1800,11 +1890,11 @@ export function PlotCard({
       {t === "client" ? "Client" : "Shareholder"}
     </span>
   );
-  const actionBtn = "py-2 flex items-center justify-center gap-1 text-[10px] font-bold border-r last:border-r-0";
+  const actionItem = "min-h-10 flex items-center justify-center gap-1.5 border-r border-b text-[11px] font-bold hover:brightness-95";
 
   return (
     <div ref={cardRef} className="rounded-xl border overflow-hidden transition-all duration-700"
-      style={{ borderColor: highlight ? "#6366f1" : "#000000", background: isAssigned ? "#fafafe" : "#fafafa", boxShadow: highlight ? "0 0 0 3px rgba(99,102,241,0.25)" : undefined }}>
+      style={{ borderColor: highlight ? "#6366f1" : "#00c8bf", background: isAssigned ? "#fafafe" : "#fafafa", boxShadow: highlight ? "0 0 0 3px rgba(99,102,241,0.25)" : undefined }}>
       <div className="p-3 space-y-1.5">
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
@@ -1882,27 +1972,51 @@ export function PlotCard({
         )}
       </div>
 
-      {isAdmin && (
-        <div className="grid grid-cols-4 border-t" style={{ borderColor: "#e2e8f0" }}>
-          <button type="button" onClick={() => setEditOpen(true)} className={actionBtn} style={{ borderColor: "#e2e8f0", color: "#64748b", background: "#f8fafc" }}>
-            <Edit2 size={11} /> Edit
+      {(isAdmin || canViewDocs) && (
+        <div className="border-t" style={{ borderColor: "#e2e8f0" }}>
+          <button type="button" onClick={() => setActionsOpen((open) => !open)} aria-expanded={actionsOpen}
+            className="w-full min-h-9 flex items-center justify-center gap-1.5 text-xs font-bold hover:bg-gray-50"
+            style={{ color: "#475569" }}>
+            <List size={12} /> Actions
+            <ChevronDown size={12} className={`transition-transform ${actionsOpen ? "rotate-180" : ""}`} />
           </button>
-          <button type="button" onClick={() => setPaymentsOpen((o) => !o)} className={actionBtn}
-            style={{ borderColor: "#e2e8f0", color: paymentsOpen ? "#4338ca" : "#6366f1", background: paymentsOpen ? "#e0e7ff" : "#eef2ff" }}>
-            <List size={11} /> Payments
-          </button>
-          {isAssigned ? (
-            <button type="button" onClick={() => setPayOpen(true)} className={actionBtn} style={{ borderColor: "#e2e8f0", color: "#16a34a", background: "#f0fdf4" }}>
-              <Wallet size={11} /> Pay
-            </button>
-          ) : (
-            <button type="button" onClick={() => setAssignOpen(true)} className={actionBtn} style={{ borderColor: "#e2e8f0", color: "#4f46e5", background: "#eef2ff" }}>
-              <UserPlus size={11} /> Assign
-            </button>
+          {actionsOpen && (
+            <div className="grid grid-cols-2 border-t" style={{ borderColor: "#e2e8f0" }}>
+              {isAdmin && <>
+                <button type="button" onClick={() => { setActionsOpen(false); setEditOpen(true); }} className={actionItem} style={{ borderColor: "#e2e8f0", color: "#64748b", background: "#f8fafc" }}>
+                  <Edit2 size={12} /> Edit
+                </button>
+                <button type="button" onClick={() => { setActionsOpen(false); setPaymentsOpen((open) => !open); }} className={actionItem}
+                  style={{ borderColor: "#e2e8f0", color: paymentsOpen ? "#4338ca" : "#6366f1", background: paymentsOpen ? "#e0e7ff" : "#eef2ff" }}>
+                  <List size={12} /> Payments
+                </button>
+                {isAssigned ? (
+                  <button type="button" onClick={() => { setActionsOpen(false); setPayOpen(true); }} className={actionItem} style={{ borderColor: "#e2e8f0", color: "#16a34a", background: "#f0fdf4" }}>
+                    <Wallet size={12} /> Pay
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => { setActionsOpen(false); setAssignOpen(true); }} className={actionItem} style={{ borderColor: "#e2e8f0", color: "#4f46e5", background: "#eef2ff" }}>
+                    <UserPlus size={12} /> Assign
+                  </button>
+                )}
+                <button type="button" onClick={() => { setActionsOpen(false); setCoOwnOpen(true); }} className={actionItem} style={{ borderColor: "#e2e8f0", color: "#2563eb", background: "#eff6ff" }}>
+                  <Users size={12} /> Co-Own
+                </button>
+                {isAssigned && (
+                  <button type="button" onClick={() => { setActionsOpen(false); setTransferOpen(true); }} className={actionItem} style={{ borderColor: "#e2e8f0", color: "#c2410c", background: "#fff7ed" }}>
+                    <ArrowRightLeft size={12} /> Transfer
+                  </button>
+                )}
+              </>}
+              {(isAdmin || canViewDocs) && (
+                <button type="button" onClick={() => { setActionsOpen(false); setDocsOpen(true); }}
+                  className="col-span-2 min-h-9 flex items-center gap-2 px-3 text-[11px] font-bold border-t hover:bg-gray-50"
+                  style={{ color: "#6366f1", borderColor: "#e2e8f0" }}>
+                  <FileText size={12} /> Plot Documents <Eye size={12} className="ml-auto" />
+                </button>
+              )}
+            </div>
           )}
-          <button type="button" onClick={() => setCoOwnOpen(true)} className={actionBtn} style={{ borderColor: "#e2e8f0", color: "#2563eb", background: "#eff6ff" }}>
-            <Users size={11} /> Co-Own
-          </button>
         </div>
       )}
 
@@ -1910,14 +2024,6 @@ export function PlotCard({
         <div className="border-t" style={{ borderColor: "#e2e8f0" }}>
           <PlotPaymentsPanel key={paymentsKey} plot={plot} onPay={isAssigned && isAdmin ? () => setPayOpen(true) : undefined} onRefresh={onChanged} />
         </div>
-      )}
-
-      {(isAdmin || canViewDocs) && (
-        <button type="button" onClick={() => setDocsOpen(true)}
-          className="w-full flex items-center gap-2 px-3 py-2 text-[10px] font-bold border-t hover:bg-gray-50 transition-colors"
-          style={{ color: "#6366f1", borderColor: "#e2e8f0" }}>
-          <FileText size={11} /> Plot Documents <Eye size={11} className="ml-auto" />
-        </button>
       )}
 
       {/* ── Modals ── */}
@@ -1950,6 +2056,16 @@ export function PlotCard({
             logActivity({ category: "plot", action: "update", description: `Plot ${plot.plot_number} assigned${pName ? ` in project "${pName}"` : ""}`, meta: { plot_id: plotId } });
             const m = (payload.assigned_to_type === "client" ? dir.clients : dir.shareholders).find((x) => x.id === payload.assigned_to_id);
             if (m?.phone) sendSms(m.phone, smsTemplates.plotAssigned(m.name, plot.plot_number, pName, `KES ${Number(payload.price ?? plot.price).toLocaleString()}`), SMS_TRIGGERS.plotAssigned).catch(() => {});
+            await changed();
+          }} />
+      )}
+      {transferOpen && ownerType && plot.assigned_to_id != null && (
+        <TransferPlotModal plot={plot} shareholders={dir.shareholders as any} clients={dir.clients as any}
+          onClose={() => setTransferOpen(false)}
+          onSave={async (newOwnerId, newOwnerType) => {
+            await plotsApi.transfer(plot.id, plot.assigned_to_id!, ownerType, newOwnerId, newOwnerType);
+            const newOwner = (newOwnerType === "client" ? dir.clients : dir.shareholders).find((member) => member.id === newOwnerId);
+            logActivity({ category: "plot", action: "update", description: `Plot ${plot.plot_number} transferred from ${ownerName} to ${newOwner?.name ?? "new owner"}${pName ? ` in project "${pName}"` : ""}; payment history and balance retained`, meta: { plot_id: plot.id, from_member_id: plot.assigned_to_id, from_member_type: ownerType, to_member_id: newOwnerId, to_member_type: newOwnerType, paid_amount: paid } });
             await changed();
           }} />
       )}

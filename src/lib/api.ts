@@ -1124,6 +1124,29 @@ export const plotsApi = {
     return data;
   },
 
+  transfer: async (
+    plot_id: number,
+    current_owner_id: number,
+    current_owner_type: "shareholder" | "client",
+    new_owner_id: number,
+    new_owner_type: "shareholder" | "client",
+  ): Promise<Plot> => {
+    if (current_owner_id === new_owner_id && current_owner_type === new_owner_type) {
+      throw new Error("Choose a different owner.");
+    }
+    const { data, error } = await supabase.from("plots").update({
+      status: "assigned",
+      assigned_to_id: new_owner_id,
+      assigned_to_type: new_owner_type,
+    }).eq("id", plot_id)
+      .eq("assigned_to_id", current_owner_id)
+      .eq("assigned_to_type", current_owner_type)
+      .select().maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) throw new Error("Plot ownership changed. Refresh and try again.");
+    return data;
+  },
+
   unassign: async (plot_id: number): Promise<Plot> => {
     const { data, error } = await updatePlotRow(plot_id, {
       status: "available", assigned_to_id: null, assigned_to_type: null,

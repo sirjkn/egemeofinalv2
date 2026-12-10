@@ -2413,10 +2413,10 @@ function ClientsPage() {
           </div>
         </div>
 
+        <AllocatedPlotsAccordion memberId={m.id} memberType="client" memberName={m.name} memberPhone={m.phone} />
         <Accordion icon={<BookOpen size={16} />} label="Documents" meta="" color="#f97316">
           <p className="py-2 text-gray-400 text-xs">Client documents will appear here.</p>
         </Accordion>
-        <AllocatedPlotsAccordion memberId={m.id} memberType="client" memberName={m.name} memberPhone={m.phone} />
       </div>
     </div>
   );
