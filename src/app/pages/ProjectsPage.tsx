@@ -3372,6 +3372,7 @@ function ProjectDetailView({
   const [distReady, setDistReady] = useState(true);
   const [deletingDistId, setDeletingDistId] = useState<number | null>(null);
   const [loadingPlots, setLoadingPlots] = useState(true);
+  const [plotSearch, setPlotSearch] = useState("");
   const [flashPlotId, setFlashPlotId] = useState<number | undefined>(highlightPlotId);
   const plotCardRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const [loadErr, setLoadErr] = useState("");
@@ -3869,6 +3870,14 @@ function ProjectDetailView({
         {/* Plots accordion (includes plot allocation progress) */}
         {(() => {
           const visiblePlots = isAdmin ? plots : plots.filter((p) => p.status !== "assigned");
+          const searchTerm = plotSearch.trim().toLowerCase();
+          const filteredPlots = searchTerm ? visiblePlots.filter((plot) => {
+            const assignedName = plot.assigned_to_type === "client"
+              ? clients.find((member) => member.id === plot.assigned_to_id)?.name ?? plot.client?.name
+              : shareholders.find((member) => member.id === plot.assigned_to_id)?.name ?? plot.shareholder?.name;
+            return [plot.plot_number, assignedName, plot.assigned_to_type]
+              .some((value) => String(value ?? "").toLowerCase().includes(searchTerm));
+          }) : visiblePlots;
           return (
         <div className="bg-white rounded-xl border overflow-hidden" style={{ borderColor: "var(--border)" }}>
           <button onClick={() => toggle("plots")} className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50">
@@ -3896,13 +3905,31 @@ function ProjectDetailView({
                 </div>
                 <p className="text-xs text-gray-500">{allocPct}% of plots allocated ({allocated.length}/{plots.length})</p>
               </div>
+              <div className="relative mb-4">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="search"
+                  value={plotSearch}
+                  onChange={(event) => setPlotSearch(event.target.value)}
+                  placeholder="Search plot number, assigned name, or type (client/shareholder)"
+                  aria-label="Search plots by plot number, assigned name, or owner type"
+                  className="w-full rounded-lg border py-2 pl-9 pr-9 text-sm outline-none focus:ring-2 focus:ring-indigo-100"
+                  style={{ borderColor: "var(--border)" }}
+                />
+                {plotSearch && (
+                  <button type="button" onClick={() => setPlotSearch("")} aria-label="Clear plot search"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
               {loadingPlots ? (
                 <div className="flex justify-center py-6"><Loader2 size={20} className="animate-spin text-gray-300" /></div>
-              ) : visiblePlots.length === 0 ? (
-                <p className="text-xs text-gray-400">{isAdmin ? "No plots found." : "No available plots at this time."}</p>
+              ) : filteredPlots.length === 0 ? (
+                <p className="text-xs text-gray-400">{searchTerm ? `No plots match "${plotSearch.trim()}".` : isAdmin ? "No plots found." : "No available plots at this time."}</p>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {visiblePlots.map((p) => (
+                <div className="grid max-w-6xl gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 520px), 1fr))" }}>
+                  {filteredPlots.map((p) => (
                     <PlotCard
                       key={p.id}
                       plot={p}
