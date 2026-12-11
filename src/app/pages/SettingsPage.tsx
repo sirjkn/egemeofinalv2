@@ -27,7 +27,7 @@ import {
   isBiometricSupported, isBiometricEnabledOnDevice, enableBiometricLogin, listBiometricDevices,
   removeBiometricDevice, forgetBiometricOnDevice, type BiometricDevice,
 } from "@/lib/passkey";
-import { getSmsSettings, saveSmsSettings, mergeSmsSettings, sendSms, loadSmsSettingsFromSupabase, SMS_TRIGGERS, DEFAULT_TEMPLATES, interpolate, type SmsSettings } from "@/lib/sms";
+import { getSmsSettings, saveSmsSettings, mergeSmsSettings, sendSms, fetchAfricaTalkingBalance, loadSmsSettingsFromSupabase, SMS_TRIGGERS, DEFAULT_TEMPLATES, interpolate, type SmsSettings } from "@/lib/sms";
 import { useImpersonation } from "@/lib/impersonation";
 import type { UserProfile } from "@/app/pages/AuthPage";
 import { useNavigate } from "react-router";
@@ -5238,6 +5238,8 @@ function SmsSettingsPage({ onBack }: { onBack: () => void }) {
   const [testPhone, setTestPhone] = useState("");
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [showKey, setShowKey] = useState(false);
+  const [checkingBalance, setCheckingBalance] = useState(false);
+  const [accountBalance, setAccountBalance] = useState<{ value: string } | { error: string } | null>(null);
 
   useEffect(() => {
     loadSmsSettingsFromDb()
@@ -5245,8 +5247,10 @@ function SmsSettingsPage({ onBack }: { onBack: () => void }) {
       .catch(() => setLoading(false));
   }, []);
 
-  const setAt = (key: keyof SmsSettings["providerConfig"]["africastalking"], val: string) =>
+  const setAt = (key: keyof SmsSettings["providerConfig"]["africastalking"], val: string) => {
+    if (key === "username" || key === "apiKey") setAccountBalance(null);
     setCfg((prev) => ({ ...prev, providerConfig: { ...prev.providerConfig, africastalking: { ...prev.providerConfig.africastalking, [key]: val } } }));
+  };
 
   const setOra = (key: keyof SmsSettings["providerConfig"]["oramobile"], val: string) =>
     setCfg((prev) => ({ ...prev, providerConfig: { ...prev.providerConfig, oramobile: { ...prev.providerConfig.oramobile, [key]: val } } }));
@@ -5282,6 +5286,20 @@ function SmsSettingsPage({ onBack }: { onBack: () => void }) {
     } catch (e: any) {
       setTestResult({ ok: false, msg: e.message });
     } finally { setTesting(false); }
+  };
+
+  const checkAccountBalance = async () => {
+    const { username, apiKey } = cfg.providerConfig.africastalking;
+    setCheckingBalance(true);
+    setAccountBalance(null);
+    try {
+      const value = await fetchAfricaTalkingBalance(username.trim(), apiKey.trim());
+      setAccountBalance({ value });
+    } catch (e) {
+      setAccountBalance({ error: e instanceof Error ? e.message : "Could not retrieve account balance." });
+    } finally {
+      setCheckingBalance(false);
+    }
   };
 
   const inputCls = "w-full border rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-100 bg-white";
@@ -5563,7 +5581,22 @@ function SmsSettingsPage({ onBack }: { onBack: () => void }) {
 
           {cfg.providerConfig.provider === "africastalking" && (
             <div className="space-y-3 pt-1">
-              <div className="text-xs text-gray-400 -mt-1">africastalking.com</div>
+              <div className="flex items-center justify-between gap-3 -mt-1">
+                <span className="text-xs text-gray-400">africastalking.com</span>
+                <div className="flex items-center gap-2">
+                  {accountBalance && (
+                    <span className={"error" in accountBalance ? "text-xs font-semibold text-red-600" : "text-sm font-bold text-gray-700"}>
+                      {"error" in accountBalance ? accountBalance.error : `Account Balance: ${accountBalance.value}`}
+                    </span>
+                  )}
+                  <button type="button" onClick={checkAccountBalance}
+                    disabled={checkingBalance || !cfg.providerConfig.africastalking.username.trim() || !cfg.providerConfig.africastalking.apiKey.trim()}
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:opacity-50 flex items-center gap-1">
+                    <RefreshCw size={12} className={checkingBalance ? "animate-spin" : ""} />
+                    {checkingBalance ? "Checking…" : accountBalance ? "Refresh" : "Account Balance"}
+                  </button>
+                </div>
+              </div>
               <div>
                 <label className={labelCls}>Username</label>
                 <input value={cfg.providerConfig.africastalking.username} onChange={(e) => setAt("username", e.target.value)}

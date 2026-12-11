@@ -10,6 +10,49 @@ interface SmsBody {
   oramobile?: { apiKey: string; senderId: string; apiUrl: string };
 }
 
+router.post("/balance", async (req: Request, res: Response) => {
+  const { apiKey, username } = req.body as { apiKey?: string; username?: string };
+  if (!apiKey || !username) {
+    return res.status(400).json({ success: false, error: "Africa's Talking username and API key are required" });
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+
+  try {
+    const atRes = await fetch(
+      `https://api.africastalking.com/version1/user?username=${encodeURIComponent(username)}`,
+      { headers: { Accept: "application/json", apiKey }, signal: controller.signal },
+    );
+    if (!atRes.ok) {
+      return res.status(502).json({
+        success: false,
+        error: `Africa's Talking balance request failed (HTTP ${atRes.status}). Check the username and API key.`,
+      });
+    }
+
+    let data: { UserData?: { balance?: unknown } };
+    try {
+      data = await atRes.json() as { UserData?: { balance?: unknown } };
+    } catch {
+      return res.status(502).json({ success: false, error: "Africa's Talking returned an invalid balance response." });
+    }
+    const balance = data.UserData?.balance;
+    if ((typeof balance !== "string" && typeof balance !== "number") || !String(balance).trim()) {
+      return res.status(502).json({ success: false, error: "Africa's Talking did not return an account balance." });
+    }
+
+    return res.json({ success: true, balance: String(balance) });
+  } catch (err) {
+    const error = err instanceof Error && err.name === "AbortError"
+      ? "Africa's Talking balance request timed out."
+      : "Could not connect to Africa's Talking to check the balance.";
+    return res.status(502).json({ success: false, error });
+  } finally {
+    clearTimeout(timeout);
+  }
+});
+
 router.post("/send", async (req: Request, res: Response) => {
   const body = req.body as SmsBody;
   const { provider, to, message } = body;

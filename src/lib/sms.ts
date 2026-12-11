@@ -218,6 +218,22 @@ export async function sendSms(
   if (data.warning) throw new Error(data.warning);
 }
 
+export async function fetchAfricaTalkingBalance(username: string, apiKey: string): Promise<string> {
+  const res = await fetch("/api/sms/balance", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, apiKey }),
+  });
+  const data = await res.json().catch(() => null) as { success?: boolean; balance?: unknown; error?: string } | null;
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error ?? `Could not retrieve account balance (${res.status})`);
+  }
+  if (typeof data.balance !== "string") {
+    throw new Error("Africa's Talking returned an invalid account balance.");
+  }
+  return data.balance;
+}
+
 // ─── Message templates (use stored custom templates when available) ────────────
 
 function getTpl(triggerId: string): string {

@@ -2750,10 +2750,8 @@ const adminDashMods: Array<{ id: Module; label: string; icon: React.ReactNode; i
 
 function AdminDashboard({ onNavigate }: { onNavigate: (m: Module) => void }) {
   const navigate = useNavigate();
-  // Dev-only "Login As" shortcut. import.meta.env.DEV is false in production builds,
-  // so this block is removed from the deployed app entirely.
   const { realProfile } = useImpersonation();
-  const showDevLoginAs = import.meta.env.DEV && realProfile?.role === "admin";
+  const showLoginAs = realProfile?.role === "admin";
   const [devLoginAsOpen, setDevLoginAsOpen] = useState(false);
 
   // Monthly Arrears card: unpaid arrears whose instalment falls in the current month.
@@ -3245,12 +3243,12 @@ function AdminDashboard({ onNavigate }: { onNavigate: (m: Module) => void }) {
   return (
     <>
     <div className="p-4 md:p-6 flex flex-col gap-6 min-h-0">
-      {import.meta.env.DEV && showDevLoginAs && (
+      {showLoginAs && (
         <div className="rounded-2xl border border-dashed" style={{ borderColor: "#f59e0b", background: "#fffbeb" }}>
           <button onClick={() => setDevLoginAsOpen((open) => !open)}
             className="w-full flex items-center justify-between px-4 py-3 text-left">
             <span className="flex items-center gap-2 text-sm font-bold" style={{ color: "#b45309" }}>
-              <LogIn size={15} /> Login As a member <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ background: "#fde68a" }}>dev only</span>
+              <LogIn size={15} /> Login As a member
             </span>
             <ChevronDown size={16} style={{ color: "#b45309", transform: devLoginAsOpen ? "rotate(180deg)" : undefined }} />
           </button>
