@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, createContext, useContext } from "react";
+import { APP_VERSION } from "@/version";
 import { createBrowserRouter, RouterProvider, useNavigate, useLocation } from "react-router";
 import {
   LayoutDashboard, Users, UserCircle2, Link2, FolderOpen,
@@ -8608,6 +8609,9 @@ function Sidebar() {
           );
         })}
       </nav>
+      <div className="px-4 pb-3 pt-1 text-[10px] font-semibold text-gray-400 whitespace-nowrap" title={`App version ${APP_VERSION}`}>
+        v{APP_VERSION}
+      </div>
     </aside>
   );
 }
@@ -8645,6 +8649,7 @@ function BottomNav() {
                 </button>
               ))}
             </div>
+            <p className="px-5 pb-3 text-[10px] font-semibold text-gray-400">v{APP_VERSION}</p>
           </div>
         </>
       )}
