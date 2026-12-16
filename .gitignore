@@ -1,2 +1,5 @@
 # Local-only env files (dev credentials etc.)
 *.local
+
+# Supabase CLI local state
+supabase/.temp/
