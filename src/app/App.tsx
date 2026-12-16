@@ -9143,6 +9143,18 @@ export default function App() {
 
         if (!plots?.length) return;
 
+        // Payment history (paged, max 1000 rows per request) so a fully paid
+        // plot is recognised even when the stored total is out of date.
+        const paidByPlot: Record<number, number> = {};
+        const plotIdList = plots.map((p: any) => Number(p.id));
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await supabase.from("plot_payments").select("id, plot_id, amount")
+            .in("plot_id", plotIdList).order("id").range(from, from + 999);
+          if (error) break;
+          for (const r of data ?? []) paidByPlot[Number(r.plot_id)] = (paidByPlot[Number(r.plot_id)] ?? 0) + Number(r.amount);
+          if (!data || data.length < 1000) break;
+        }
+
         const { loadSmsSettingsFromSupabase: _loadSms, sendSms: _sendSms } = await import("@/lib/sms");
         const cfg = await _loadSms();
         if (!cfg.smsEnabled) return;
@@ -9160,8 +9172,10 @@ export default function App() {
         const todayMs = Date.UTC(todayEAT.getUTCFullYear(), todayEAT.getUTCMonth(), todayEAT.getUTCDate());
 
         for (const plot of plots) {
-          const balance = Number(plot.price) - Number(plot.paid_amount ?? 0);
-          if (balance <= 0 || !plot.deadline) continue;
+          // Fully paid (by payment history or stored total): no reminders.
+          const paid = Math.max(paidByPlot[Number(plot.id)] ?? 0, Number(plot.paid_amount ?? 0));
+          const balance = Number(plot.price) - paid;
+          if (balance <= 0.5 || !plot.deadline) continue;
 
           // Extract the deadline DAY from the stored date (e.g. "2026-09-16" → 16)
           const deadlineDay = Number(plot.deadline.split("-")[2] ?? "0");
@@ -9181,8 +9195,9 @@ export default function App() {
           if (!THRESHOLDS.includes(daysLeft)) continue;
 
           const role = plot.assigned_to_type === "shareholder" ? "shareholders" : "clients";
-          const { data: member } = await supabase.from(role).select("id, name, phone").eq("id", plot.assigned_to_id).maybeSingle();
-          if (!member) continue;
+          const { data: member } = await supabase.from(role).select("id, name, phone, status").eq("id", plot.assigned_to_id).maybeSingle();
+          // Inactive members get no texts at all.
+          if (!member || String((member as any).status ?? "Active").toLowerCase() !== "active") continue;
 
           const memberRole = plot.assigned_to_type === "shareholder" ? "shareholder" : "client";
           const phone = await resolvePhone(member.id, memberRole, member.phone);

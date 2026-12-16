@@ -98,13 +98,23 @@ async function runPlotReminders(supabase: any, settings: any, atCfg: any, eatNow
 
   // Reconcile from payment history where rows exist while retaining stored
   // totals for legacy plots whose historical payments predate plot_payments.
+  // Paged: PostgREST returns at most 1000 rows per request, and a missing page
+  // would make a fully paid plot look like it still owes money.
   const plotIds = plots.map((plot: any) => Number(plot.id));
-  const { data: payments } = await supabase
-    .from("plot_payments")
-    .select("plot_id, amount")
-    .in("plot_id", plotIds);
+  const payments: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from("plot_payments")
+      .select("id, plot_id, amount")
+      .in("plot_id", plotIds)
+      .order("id")
+      .range(from, from + 999);
+    if (error) throw error;
+    payments.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
   const paidByPlot: Record<number, number> = {};
-  for (const payment of payments ?? []) {
+  for (const payment of payments) {
     const plotId = Number(payment.plot_id);
     paidByPlot[plotId] = (paidByPlot[plotId] ?? 0) + Number(payment.amount);
   }
@@ -115,11 +125,12 @@ async function runPlotReminders(supabase: any, settings: any, atCfg: any, eatNow
   let noPhone = 0;
 
   for (const plot of plots) {
-    // Use the same rule as Project Debt Management and the dashboard:
-    // payment-history sum when present, otherwise the stored legacy total.
-    const paid = paidByPlot[Number(plot.id)] ?? Number(plot.paid_amount ?? 0);
+    // Fully paid plots get no reminders. Take the larger of the payment-history
+    // sum and the stored total (legacy payments predate plot_payments), so a
+    // plot that is paid off by either measure is never reminded.
+    const paid = Math.max(paidByPlot[Number(plot.id)] ?? 0, Number(plot.paid_amount ?? 0));
     const balance = Number(plot.price) - paid;
-    if (balance <= 0 || !plot.deadline) {
+    if (balance <= 0.5 || !plot.deadline) {
       skipped++;
       continue;
     }
@@ -150,10 +161,11 @@ async function runPlotReminders(supabase: any, settings: any, atCfg: any, eatNow
     const memberTable = memberRole === "shareholder" ? "shareholders" : "clients";
     const { data: member } = await supabase
       .from(memberTable)
-      .select("id, name, phone")
+      .select("id, name, phone, status")
       .eq("id", plot.assigned_to_id)
       .maybeSingle();
-    if (!member) {
+    // Inactive members get no texts at all.
+    if (!member || String(member.status ?? "Active").toLowerCase() !== "active") {
       skipped++;
       continue;
     }

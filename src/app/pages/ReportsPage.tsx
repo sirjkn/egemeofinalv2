@@ -183,6 +183,10 @@ function ReportViewPage({ type, onBack, ArrearPay }: { type: ReportSub; onBack: 
   const notifyArrear = async (row: any) => {
     const phone = row.shareholder?.phone;
     if (!phone) { setNotifyState((s) => ({ ...s, [row.key]: { status: "error", message: "No phone number" } })); return; }
+    // Inactive members get no texts.
+    if (row.shareholder?.status && String(row.shareholder.status).toLowerCase() !== "active") {
+      setNotifyState((s) => ({ ...s, [row.key]: { status: "error", message: "Member is inactive: no SMS sent" } })); return;
+    }
     setNotifyState((s) => ({ ...s, [row.key]: { status: "sending" } }));
     try {
       const upcoming = row.status === "upcoming";
@@ -218,8 +222,8 @@ function ReportViewPage({ type, onBack, ArrearPay }: { type: ReportSub; onBack: 
     ];
     if (type === "debtors") {
       requests.push(
-        supabase.from("shareholders").select("id,name,member_number,phone").order("name").then(({ data }) => setShareholders((data ?? []) as any)),
-        supabase.from("clients").select("id,name,member_number,phone").order("name").then(({ data }) => setDebtorClients((data ?? []) as any)),
+        supabase.from("shareholders").select("id,name,member_number,phone,status").order("name").then(({ data }) => setShareholders((data ?? []) as any)),
+        supabase.from("clients").select("id,name,member_number,phone,status").order("name").then(({ data }) => setDebtorClients((data ?? []) as any)),
         supabase.from("plots").select("id,project_id,plot_number").not("assigned_to_id", "is", null).order("plot_number").then(({ data }) => setPlotOptions((data ?? []) as any)),
       );
     }
@@ -495,12 +499,12 @@ function ReportViewPage({ type, onBack, ArrearPay }: { type: ReportSub; onBack: 
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "plot_payments" }, () => load())
       .on("postgres_changes", { event: "*", schema: "public", table: "shareholders" }, () => {
-        supabase.from("shareholders").select("id,name,member_number,phone").order("name")
+        supabase.from("shareholders").select("id,name,member_number,phone,status").order("name")
           .then(({ data }) => setShareholders((data ?? []) as any));
         load();
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "clients" }, () => {
-        supabase.from("clients").select("id,name,member_number,phone").order("name")
+        supabase.from("clients").select("id,name,member_number,phone,status").order("name")
           .then(({ data }) => setDebtorClients((data ?? []) as any));
         load();
       })
