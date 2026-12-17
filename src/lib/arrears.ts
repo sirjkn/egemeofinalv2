@@ -162,7 +162,10 @@ export function computePlotArrears(
     // Payments before this month (incl. those after last month's deadline) only clear arrears.
     while (pi < pmts.length && pmts[pi].date < monthStart) { paidSoFar += pmts[pi].amount; settle(pmts[pi]); pi++; }
 
-    const required = Math.min(monthly, Math.max(0, price - paidSoFar));
+    // Never ask for more than the plot balance: what's still owed on earlier
+    // arrears already counts toward it (so arrears total ≤ balance due).
+    const openOwed = open.reduce((s, a) => s + a.remaining, 0);
+    const required = Math.min(monthly, Math.max(0, price - paidSoFar - openOwed));
     if (required <= 0.005) break; // plot fully paid
 
     // Payments in this month up to its deadline: arrears first, the rest counts for this month.
